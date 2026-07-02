@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>红色方块 - 历史成绩</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="nav-bar">
+        <span class="logo">红色方块</span>
+        <div class="nav-links">
+            <a href="/game.html">游戏</a>
+            <a href="/history.html">历史成绩</a>
+            <span id="userDisplay" style="color:#FFB6C1;margin-left:12px;font-size:14px;"></span>
+            <a href="javascript:doLogout()" id="logoutLink" style="display:none;margin-left:8px;">退出</a>
+        </div>
+    </nav>
+
+    <div class="history-container">
+        <h2>历史成绩</h2>
+        <table class="history-table">
+            <thead>
+                <tr>
+                    <th>序号</th>
+                    <th>分数</th>
+                    <th>消行数</th>
+                    <th>时长</th>
+                    <th>日期</th>
+                </tr>
+            </thead>
+            <tbody id="historyBody">
+                <tr><td colspan="5" style="color:#CC6666;">加载中...</td></tr>
+            </tbody>
+        </table>
+        <div class="pagination" id="pagination"></div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script src="/js/app.js"></script>
+    <script>
+        (async function() {
+            var token = getToken();
+            if (!token) { window.location.href = "/login.html"; return; }
+            var username = localStorage.getItem("username") || "用户";
+            document.getElementById("userDisplay").textContent = username;
+            document.getElementById("logoutLink").style.display = "inline";
+            await loadHistory(1);
+        })();
+
+        async function loadHistory(page) {
+            var res = await apiGet("/api/score/list?page=" + page + "&limit=10");
+            if (res.code !== 200) { showToast(res.msg, "error"); return; }
+            var data = res.data;
+            var tbody = document.getElementById("historyBody");
+            if (data.list.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="color:#CC6666;">暂无成绩记录</td></tr>';
+                document.getElementById("pagination").innerHTML = "";
+                return;
+            }
+            var html = "";
+            var offset = (page - 1) * 10;
+            for (var i = 0; i < data.list.length; i++) {
+                var item = data.list[i];
+                var mins = Math.floor(item.duration / 60);
+                var secs = item.duration % 60;
+                html += "<tr>";
+                html += "<td>" + (offset + i + 1) + "</td>";
+                html += "<td>" + item.score + "</td>";
+                html += "<td>" + item.lines + "</td>";
+                html += "<td>" + mins + ":" + (secs < 10 ? "0" : "") + secs + "</td>";
+                html += "<td>" + (item.create_time || "-") + "</td>";
+                html += "</tr>";
+            }
+            tbody.innerHTML = html;
+            renderPagination(page, Math.ceil(data.total / 10));
+        }
+
+        function renderPagination(current, totalPages) {
+            var container = document.getElementById("pagination");
+            if (totalPages <= 1) { container.innerHTML = ""; return; }
+            var html = "";
+            for (var i = 1; i <= totalPages; i++) {
+                html += '<button class="' + (i === current ? "active" : "") + '" onclick="loadHistory(' + i + ')">' + i + '</button>';
+            }
+            container.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

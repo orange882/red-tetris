@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#2563eb">
+    <title>发布商品 - 校园二手交易</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-inner">
+            <a href="/static/index.html" class="navbar-brand">校园二手交易</a>
+            <div style="flex:1"></div>
+            <div class="nav-user" id="nav-user"></div>
+        </div>
+    </nav>
+
+    <main class="container publish-container">
+        <div class="card">
+            <h2 class="card-title">📦 发布二手商品</h2>
+
+            <div class="publish-tip">
+                💡 填写越详细、商品越容易被发现。建议附上清晰的实拍图和无瑕疵描述。
+            </div>
+
+            <div class="form-group">
+                <label>商品标题 <span style="color:var(--color-danger)">*</span></label>
+                <input type="text" id="pub-title" placeholder="例如：iPhone 13 9 成新，自用一年" maxlength="100">
+            </div>
+
+            <div class="form-group">
+                <label>商品分类 <span style="color:var(--color-danger)">*</span></label>
+                <select id="pub-category">
+                    <option value="">请选择分类</option>
+                </select>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+                <div class="form-group">
+                    <label>售价 <span style="color:var(--color-danger)">*</span></label>
+                    <input type="number" id="pub-price" placeholder="0.00" min="0.01" step="0.01" inputmode="decimal">
+                </div>
+                <div class="form-group">
+                    <label>原价（选填）</label>
+                    <input type="number" id="pub-original-price" placeholder="0.00" min="0" step="0.01" inputmode="decimal">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>商品描述</label>
+                <textarea id="pub-desc" placeholder="详细描述：&#10;- 新旧程度&#10;- 使用时长&#10;- 是否包邮&#10;- 交易地点" rows="6" maxlength="2000"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label>图片链接（选填，多个用英文逗号分隔，最多 5 张）</label>
+                <input type="text" id="pub-images" placeholder="https://example.com/1.jpg,https://example.com/2.jpg">
+                <div id="image-preview" class="image-preview"></div>
+                <p style="font-size:var(--text-xs);color:var(--color-text-muted);margin-top:8px">
+                    💡 暂时只支持外链图片，后续会支持本地上传
+                </p>
+            </div>
+
+            <div style="display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap">
+                <a href="/static/index.html" class="btn btn-outline">取消</a>
+                <button class="btn btn-primary" onclick="doPublish()">
+                    <span id="publish-btn-text">立即发布</span>
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        initPage();
+
+        if (!isLoggedIn()) {
+            location.href = "/static/login.html?redirect=" + encodeURIComponent(location.pathname);
+        }
+
+        loadCategories();
+
+        async function loadCategories() {
+            try {
+                const res = await apiGet("/api/category");
+                if (res.code === 200 && res.data) {
+                    const sel = document.getElementById("pub-category");
+                    res.data.forEach(cat => {
+                        if (cat.children && cat.children.length > 0) {
+                            const group = document.createElement("optgroup");
+                            group.label = cat.name;
+                            cat.children.forEach(sub => {
+                                const opt = document.createElement("option");
+                                opt.value = sub.id;
+                                opt.textContent = "  " + sub.name;
+                                group.appendChild(opt);
+                            });
+                            sel.appendChild(group);
+                        }
+                    });
+                }
+            } catch (e) { console.error("loadCategories:", e); }
+        }
+
+        // 图片预览
+        document.getElementById("pub-images").addEventListener("input", function () {
+            const urls = this.value.split(",").map(u => u.trim()).filter(Boolean).slice(0, 5);
+            const preview = document.getElementById("image-preview");
+            if (urls.length === 0) {
+                preview.innerHTML = "";
+                return;
+            }
+            preview.innerHTML = urls.map(url =>
+                `<div class="image-preview-item"><img src="${escHtml(url)}" alt="" onerror="this.parentElement.innerHTML='<span>⚠️</span>'" style="width:100%;height:100%;object-fit:cover"></div>`
+            ).join("");
+        });
+
+        async function doPublish() {
+            const title = document.getElementById("pub-title").value.trim();
+            const sub_category_id = document.getElementById("pub-category").value;
+            const price = document.getElementById("pub-price").value;
+            const original_price = document.getElementById("pub-original-price").value;
+            const description = document.getElementById("pub-desc").value.trim();
+            const images = document.getElementById("pub-images").value.trim();
+
+            if (!title) { showToast("请输入商品标题", "warning"); return; }
+            if (!sub_category_id) { showToast("请选择分类", "warning"); return; }
+            if (!price || parseFloat(price) <= 0) { showToast("请输入有效价格", "warning"); return; }
+
+            const btn = document.querySelector(".btn.btn-primary");
+            const btnText = document.getElementById("publish-btn-text");
+            btn.disabled = true;
+            btnText.textContent = "发布中...";
+
+            try {
+                const data = {
+                    title,
+                    sub_category_id: parseInt(sub_category_id),
+                    price: parseFloat(price),
+                    description,
+                    images
+                };
+                if (original_price) data.original_price = parseFloat(original_price);
+
+                const res = await apiPost("/api/goods", data);
+                if (res.code === 200) {
+                    showToast("🎉 发布成功！", "success");
+                    setTimeout(() => location.href = "/static/detail.html?id=" + res.data.id, 800);
+                } else {
+                    showToast(res.msg || "发布失败", "error");
+                    btn.disabled = false;
+                    btnText.textContent = "立即发布";
+                }
+            } catch (e) {
+                showToast("发布失败", "error");
+                btn.disabled = false;
+                btnText.textContent = "立即发布";
+            }
+        }
+    </script>
+</body>
+</html>

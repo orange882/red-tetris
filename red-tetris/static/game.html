@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>红色方块 - 游戏</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <nav class="nav-bar">
+        <span class="logo">红色方块</span>
+        <div class="nav-links">
+            <a href="/game.html">游戏</a>
+            <a href="/history.html">历史成绩</a>
+            <span id="userDisplay" style="color:#FFB6C1;margin-left:12px;font-size:14px;"></span>
+            <a href="javascript:doLogout()" id="logoutLink" style="display:none;margin-left:8px;">退出</a>
+        </div>
+    </nav>
+
+    <div class="game-container">
+        <div class="side-panel">
+            <div class="info-box">
+                <h3>下一个</h3>
+                <canvas id="nextCanvas" class="next-preview" width="120" height="120"></canvas>
+            </div>
+            <div class="info-box">
+                <h3>分数</h3>
+                <div class="value" id="scoreDisplay">0</div>
+            </div>
+            <div class="info-box">
+                <h3>消行</h3>
+                <div class="value" id="linesDisplay">0</div>
+            </div>
+            <div class="info-box">
+                <h3>等级</h3>
+                <div class="value" id="levelDisplay">1</div>
+            </div>
+            <div class="info-box">
+                <h3>时间</h3>
+                <div class="value" id="timeDisplay">0:00</div>
+            </div>
+        </div>
+
+        <div class="game-panel">
+            <div id="guestHint" class="guest-hint" style="display:none;">
+                游客模式：成绩不会保存，<a href="/login.html">登录</a>后可保存成绩
+            </div>
+            <canvas id="gameCanvas" width="300" height="600"></canvas>
+            <div style="text-align:center;margin-top:12px;">
+                <button class="btn btn-primary" id="startBtn" onclick="startGame()">开始游戏</button>
+                <button class="btn btn-secondary" id="pauseBtn" onclick="togglePause()" style="display:none;">暂停</button>
+            </div>
+        </div>
+
+        <div class="side-panel">
+            <div class="info-box">
+                <h3>操作说明</h3>
+                <div style="font-size:13px;line-height:2;color:#CC6666;">
+                    ← → 左右移动<br>
+                    ↑ 旋转<br>
+                    ↓ 软降<br>
+                    空格 硬降<br>
+                    P 暂停/继续
+                </div>
+            </div>
+            <div class="info-box">
+                <h3>最高分</h3>
+                <div class="value" id="bestScoreDisplay">0</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="game-over-overlay" id="gameOverOverlay">
+        <div class="game-over-box">
+            <h2>游戏结束</h2>
+            <div class="score-display" id="finalScore">0</div>
+            <div style="color:#CC6666;font-size:14px;margin-bottom:16px;">本局得分</div>
+            <div class="stat-row">
+                <span class="stat-label">消行数</span>
+                <span class="stat-value" id="finalLines">0</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">游戏时长</span>
+                <span class="stat-value" id="finalTime">0:00</span>
+            </div>
+            <div class="stat-row">
+                <span class="stat-label">最高分</span>
+                <span class="stat-value" id="finalBest">0</span>
+                <span class="best-badge" id="newRecordBadge" style="display:none;">新纪录</span>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-primary" onclick="restartGame()">再来一局</button>
+                <button class="btn btn-secondary" onclick="goHome()">返回主页</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script src="/js/app.js"></script>
+    <script src="/js/game.js"></script>
+    <script>
+        initGamePage();
+    </script>
+</body>
+</html>

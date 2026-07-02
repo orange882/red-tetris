@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理后台 - 校园二手交易平台</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-inner">
+            <a href="/static/index.html" class="navbar-brand">校园二手交易</a>
+            <div style="flex:1"></div>
+            <div class="nav-user" id="nav-user"></div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="admin-stats" id="admin-stats">
+            <div class="stat-card">
+                <div class="stat-value" id="stat-users">-</div>
+                <div class="stat-label">注册用户</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="stat-goods">-</div>
+                <div class="stat-label">在售商品</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="stat-orders">-</div>
+                <div class="stat-label">成交订单</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="stat-sales">-</div>
+                <div class="stat-label">交易总额</div>
+            </div>
+        </div>
+
+        <div class="tabs">
+            <div class="tab-item active" data-tab="reports" onclick="switchAdminTab('reports',this)">举报管理</div>
+            <div class="tab-item" data-tab="users" onclick="switchAdminTab('users',this)">用户管理</div>
+            <div class="tab-item" data-tab="categories" onclick="switchAdminTab('categories',this)">分类管理</div>
+        </div>
+
+        <div class="tab-content active" id="tab-reports">
+            <div class="card">
+                <div class="card-title">举报列表</div>
+                <div id="report-list"><div class="loading">加载中...</div></div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-users">
+            <div class="card">
+                <div class="card-title">用户列表</div>
+                <div id="user-list"><div class="loading">加载中...</div></div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-categories">
+            <div class="card">
+                <div class="card-title">分类管理</div>
+                <div style="margin-bottom:16px;display:flex;gap:10px">
+                    <input type="text" id="new-category-name" placeholder="新分类名称" style="flex:1;padding:8px 12px;border:1px solid #ddd;border-radius:6px">
+                    <button class="btn btn-primary btn-sm" onclick="addCategory()">添加分类</button>
+                </div>
+                <div id="category-list-admin"><div class="loading">加载中...</div></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        initPage();
+
+        if (!isLoggedIn() || !isAdmin()) {
+            showToast("无权限访问", "error");
+            setTimeout(() => location.href = "/static/index.html", 1000);
+        }
+
+        loadStats();
+        loadReports();
+        loadUsers();
+        loadCategoriesAdmin();
+
+        async function loadStats() {
+            try {
+                const res = await apiGet("/api/admin/stats");
+                if (res.code === 200 && res.data) {
+                    document.getElementById("stat-users").textContent = res.data.user_count;
+                    document.getElementById("stat-goods").textContent = res.data.goods_count;
+                    document.getElementById("stat-orders").textContent = res.data.order_count;
+                    document.getElementById("stat-sales").textContent = formatPrice(res.data.total_sales);
+                }
+            } catch (e) {}
+        }
+
+        function switchAdminTab(name, el) {
+            document.querySelectorAll(".tab-item").forEach(t => t.classList.remove("active"));
+            el.classList.add("active");
+            document.querySelectorAll(".tab-content").forEach(t => t.classList.remove("active"));
+            document.getElementById("tab-" + name).classList.add("active");
+        }
+
+        async function loadReports() {
+            const container = document.getElementById("report-list");
+            try {
+                const res = await apiGet("/api/admin/report?limit=50");
+                if (res.code === 200 && res.data) {
+                    const list = res.data.list || [];
+                    if (list.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><p>暂无举报</p></div>';
+                        return;
+                    }
+                    container.innerHTML = `
+                        <table class="admin-table">
+                            <thead><tr>
+                                <th>ID</th><th>商品</th><th>举报人</th><th>原因</th><th>状态</th><th>时间</th><th>操作</th>
+                            </tr></thead>
+                            <tbody>${list.map(r => `
+                                <tr>
+                                    <td>${r.id}</td>
+                                    <td>${escHtml(r.goods_title || '-')}</td>
+                                    <td>${escHtml(r.reporter_name || '-')}</td>
+                                    <td>${escHtml(r.reason)}</td>
+                                    <td>${r.status === 0 ? '<span class="badge badge-warning">待处理</span>' : r.status === 1 ? '<span class="badge badge-danger">已下架</span>' : '<span class="badge badge-success">已驳回</span>'}</td>
+                                    <td>${formatTime(r.create_time)}</td>
+                                    <td>${r.status === 0 ? `
+                                        <button class="btn btn-danger btn-sm" onclick="handleReport(${r.id},'take_down')">下架商品</button>
+                                        <button class="btn btn-outline btn-sm" onclick="handleReport(${r.id},'reject')">驳回</button>
+                                    ` : '-'}</td>
+                                </tr>
+                            `).join("")}</tbody>
+                        </table>
+                    `;
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="loading">加载失败</div>';
+            }
+        }
+
+        async function handleReport(id, action) {
+            const msg = action === "take_down" ? "确认下架该商品？" : "确认驳回此举报？";
+            if (!confirm(msg)) return;
+            try {
+                const res = await apiPut("/api/admin/report/" + id, { action });
+                if (res.code === 200) {
+                    showToast("处理成功", "success");
+                    loadReports();
+                    loadStats();
+                } else {
+                    showToast(res.msg || "处理失败", "error");
+                }
+            } catch (e) { showToast("操作失败", "error"); }
+        }
+
+        async function loadUsers() {
+            const container = document.getElementById("user-list");
+            try {
+                const res = await apiGet("/api/admin/user?limit=50");
+                if (res.code === 200 && res.data) {
+                    const list = res.data.list || [];
+                    if (list.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><p>暂无用户</p></div>';
+                        return;
+                    }
+                    container.innerHTML = `
+                        <table class="admin-table">
+                            <thead><tr>
+                                <th>ID</th><th>用户名</th><th>昵称</th><th>角色</th><th>状态</th><th>注册时间</th><th>操作</th>
+                            </tr></thead>
+                            <tbody>${list.map(u => `
+                                <tr>
+                                    <td>${u.id}</td>
+                                    <td>${escHtml(u.username)}</td>
+                                    <td>${escHtml(u.nickname || '-')}</td>
+                                    <td>${u.role_type === 1 ? '<span class="badge badge-warning">管理员</span>' : '<span class="badge badge-info">用户</span>'}</td>
+                                    <td>${u.status === 1 ? '<span class="badge badge-success">正常</span>' : '<span class="badge badge-danger">禁用</span>'}</td>
+                                    <td>${formatTime(u.create_time)}</td>
+                                    <td>${u.role_type !== 1 ? (u.status === 1 ?
+                                        `<button class="btn btn-danger btn-sm" onclick="toggleUserStatus(${u.id},0)">禁用</button>` :
+                                        `<button class="btn btn-success btn-sm" onclick="toggleUserStatus(${u.id},1)">启用</button>`
+                                    ) : '-'}</td>
+                                </tr>
+                            `).join("")}</tbody>
+                        </table>
+                    `;
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="loading">加载失败</div>';
+            }
+        }
+
+        async function toggleUserStatus(userId, status) {
+            const msg = status === 0 ? "确认禁用该用户？" : "确认启用该用户？";
+            if (!confirm(msg)) return;
+            try {
+                const res = await apiPut("/api/admin/user/" + userId + "/status", { status });
+                if (res.code === 200) {
+                    showToast("操作成功", "success");
+                    loadUsers();
+                } else {
+                    showToast(res.msg || "操作失败", "error");
+                }
+            } catch (e) { showToast("操作失败", "error"); }
+        }
+
+        async function loadCategoriesAdmin() {
+            const container = document.getElementById("category-list-admin");
+            try {
+                const res = await apiGet("/api/category");
+                if (res.code === 200 && res.data) {
+                    const list = res.data || [];
+                    if (list.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><p>暂无分类</p></div>';
+                        return;
+                    }
+                    container.innerHTML = `
+                        <table class="admin-table">
+                            <thead><tr><th>ID</th><th>分类名</th><th>子分类</th><th>操作</th></tr></thead>
+                            <tbody>${list.map(cat => `
+                                <tr>
+                                    <td>${cat.id}</td>
+                                    <td>${escHtml(cat.name)}</td>
+                                    <td>${(cat.children || []).map(sub => `
+                                        <span class="badge badge-info" style="margin:2px">${escHtml(sub.name)}
+                                            <span style="cursor:pointer;margin-left:4px" onclick="deleteCategory(${sub.id})">x</span>
+                                        </span>
+                                    `).join("") || '-'}</td>
+                                    <td>
+                                        <button class="btn btn-outline btn-sm" onclick="addSubCategory(${cat.id})">添加子分类</button>
+                                        <button class="btn btn-danger btn-sm" onclick="deleteCategory(${cat.id})">删除</button>
+                                    </td>
+                                </tr>
+                            `).join("")}</tbody>
+                        </table>
+                    `;
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="loading">加载失败</div>';
+            }
+        }
+
+        async function addCategory() {
+            const name = document.getElementById("new-category-name").value.trim();
+            if (!name) { showToast("请输入分类名", "warning"); return; }
+            try {
+                const res = await apiPost("/api/category", { name });
+                if (res.code === 200) {
+                    showToast("添加成功", "success");
+                    document.getElementById("new-category-name").value = "";
+                    loadCategoriesAdmin();
+                } else {
+                    showToast(res.msg || "添加失败", "error");
+                }
+            } catch (e) { showToast("操作失败", "error"); }
+        }
+
+        async function addSubCategory(catId) {
+            const name = prompt("请输入子分类名称：");
+            if (!name || !name.trim()) return;
+            try {
+                const res = await apiPost("/api/category/" + catId + "/sub", { name: name.trim() });
+                if (res.code === 200) {
+                    showToast("添加成功", "success");
+                    loadCategoriesAdmin();
+                } else {
+                    showToast(res.msg || "添加失败", "error");
+                }
+            } catch (e) { showToast("操作失败", "error"); }
+        }
+
+        async function deleteCategory(catId) {
+            if (!confirm("确认删除该分类？")) return;
+            try {
+                const res = await apiDelete("/api/category/" + catId);
+                if (res.code === 200) {
+                    showToast("删除成功", "success");
+                    loadCategoriesAdmin();
+                } else {
+                    showToast(res.msg || "删除失败", "error");
+                }
+            } catch (e) { showToast("操作失败", "error"); }
+        }
+    </script>
+</body>
+</html>

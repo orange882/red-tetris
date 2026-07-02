@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#2563eb">
+    <title>商品详情 - 校园二手交易</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-inner">
+            <a href="/static/index.html" class="navbar-brand">校园二手交易</a>
+            <div class="nav-search">
+                <input type="text" id="search-input" placeholder="搜索你想要的宝贝..." enterkeyhint="search" onkeydown="if(event.key==='Enter')doSearch()">
+                <button onclick="doSearch()" aria-label="搜索">🔍</button>
+            </div>
+            <div class="nav-user" id="nav-user"></div>
+        </div>
+    </nav>
+
+    <main class="container" id="detail-container">
+        <div class="loading">加载中</div>
+    </main>
+
+    <div id="report-modal" style="display:none"></div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        initPage();
+
+        const goodsId = getUrlParam("id");
+        if (!goodsId) {
+            location.href = "/static/index.html";
+        }
+
+        let currentGoods = null;
+        let isFavorited = false;
+
+        loadDetail();
+        loadComments();
+        checkFavorite();
+
+        async function loadDetail() {
+            try {
+                const res = await apiGet("/api/goods/" + goodsId);
+                if (res.code === 200 && res.data) {
+                    currentGoods = res.data;
+                    renderDetail(res.data);
+                } else {
+                    document.getElementById("detail-container").innerHTML =
+                        '<div class="empty-state"><div class="empty-icon">😕</div><p>商品不存在或已下架</p></div>';
+                }
+            } catch (e) {
+                document.getElementById("detail-container").innerHTML =
+                    '<div class="loading">加载失败，请刷新重试</div>';
+            }
+        }
+
+        function renderDetail(g) {
+            const images = g.images ? g.images.split(",").filter(Boolean) : [];
+            const isOwner = isLoggedIn() && getUser() && getUser().id === g.seller_id;
+            const canBuy = isLoggedIn() && !isOwner && g.status === 1;
+
+            // 主图：有真实 URL 用 img，否则用 emoji 占位
+            const safeG = JSON.stringify(g).replace(/"/g, "&quot;");
+            let mainImgHTML;
+            if (images.length > 0) {
+                mainImgHTML = `<img class="detail-main-image" id="main-image" src="${escHtml(images[0])}" alt="${escHtml(g.title)}" onerror="this.outerHTML=getGoodsFallbackHTML(currentGoods)">`;
+            } else {
+                mainImgHTML = getGoodsFallbackHTML(g);
+            }
+
+            // 缩略图列表
+            const thumbListHTML = images.length > 1
+                ? '<div class="detail-thumb-list">' + images.map((img, i) =>
+                    `<img class="detail-thumb ${i === 0 ? 'active' : ''}" src="${escHtml(img)}" onclick="switchImage(this, '${escHtml(img)}')" onerror="this.style.display='none'">`
+                  ).join("") + '</div>'
+                : '';
+
+            document.getElementById("detail-container").innerHTML = `
+                <section class="detail-layout">
+                    <div class="detail-images">
+                        <div class="detail-main-image-wrap">
+                            ${mainImgHTML}
+                        </div>
+                        ${thumbListHTML}
+                    </div>
+                    <div class="detail-info">
+                        <h1 class="detail-title">${escHtml(g.title)}</h1>
+                        <div class="detail-price-row">
+                            <span class="detail-price">${formatPrice(g.price)}</span>
+                            ${g.original_price > 0 ? '<span class="detail-original-price">原价 ' + formatPrice(g.original_price) + '</span>' : ''}
+                        </div>
+                        <div class="detail-meta">
+                            <div>👤 卖家：<span>${escHtml(g.seller_name || '匿名')}</span></div>
+                            <div>📂 分类：<span>${escHtml(g.sub_category_name || '未分类')}</span></div>
+                            <div>🏷 状态：<span>${goodsStatusText(g.status)}</span></div>
+                            <div>👁 浏览：<span>${g.view_count || 0} 次</span></div>
+                            <div>📅 发布：<span>${formatTime(g.create_time)}</span></div>
+                        </div>
+                        <div class="detail-actions">
+                            ${canBuy ? '<button class="btn btn-danger" onclick="buyGoods()">🛒 立即购买</button>' : ''}
+                            ${isOwner && g.status === 1 ? '<button class="btn btn-warning" onclick="offGoods()">下架商品</button>' : ''}
+                            ${isLoggedIn() && !isOwner ? `<button class="btn btn-outline" id="fav-btn" onclick="toggleFavorite()">${isFavorited ? '❤️ 已收藏' : '🤍 收藏'}</button>` : ''}
+                            ${isLoggedIn() && !isOwner ? '<button class="btn btn-outline" onclick="showReportModal()">⚠ 举报</button>' : ''}
+                            ${!isLoggedIn() ? '<a href="/static/login.html?redirect=' + encodeURIComponent(location.pathname + location.search) + '" class="btn btn-primary">登录后操作</a>' : ''}
+                        </div>
+                    </div>
+                </section>
+
+                <section class="detail-desc">
+                    <h3>📝 商品描述</h3>
+                    <p>${escHtml(g.description || '卖家很懒，什么都没写~')}</p>
+                </section>
+
+                <section class="comment-section">
+                    <h3>💬 评论区（<span id="comment-count">0</span>）</h3>
+                    ${isLoggedIn() ? `
+                    <div class="comment-form">
+                        <input type="text" id="comment-input" placeholder="说点什么..." maxlength="500" enterkeyhint="send" onkeydown="if(event.key==='Enter')addComment()">
+                        <button class="btn btn-primary btn-sm" onclick="addComment()">发送</button>
+                    </div>` : '<p style="color:#94a3b8;font-size:14px;margin-bottom:16px"><a href="/static/login.html">登录</a>后可以评论</p>'}
+                    <div id="comment-list"></div>
+                </section>
+            `;
+        }
+
+        function switchImage(thumb, src) {
+            const mainImg = document.getElementById("main-image");
+            if (mainImg) mainImg.src = src;
+            document.querySelectorAll(".detail-thumb").forEach(t => t.classList.remove("active"));
+            thumb.classList.add("active");
+        }
+
+        async function buyGoods() {
+            if (!confirm("确认购买此商品？")) return;
+            try {
+                const res = await apiPost("/api/order", { goods_id: parseInt(goodsId) });
+                if (res.code === 200) {
+                    showToast("下单成功！订单号：" + res.data.order_no, "success");
+                    setTimeout(() => location.href = "/static/profile.html?tab=orders", 1000);
+                } else {
+                    showToast(res.msg || "下单失败", "error");
+                }
+            } catch (e) {
+                showToast("操作失败", "error");
+            }
+        }
+
+        async function offGoods() {
+            if (!confirm("确认下架此商品？")) return;
+            try {
+                const res = await apiPut("/api/goods/" + goodsId + "/off");
+                if (res.code === 200) {
+                    showToast("已下架", "success");
+                    loadDetail();
+                } else {
+                    showToast(res.msg || "下架失败", "error");
+                }
+            } catch (e) {
+                showToast("操作失败", "error");
+            }
+        }
+
+        async function checkFavorite() {
+            if (!isLoggedIn()) return;
+            try {
+                const res = await apiGet("/api/favorite?limit=100");
+                if (res.code === 200 && res.data) {
+                    isFavorited = (res.data.list || []).some(f => f.id === parseInt(goodsId));
+                    updateFavBtn();
+                }
+            } catch (e) {}
+        }
+
+        function updateFavBtn() {
+            const btn = document.getElementById("fav-btn");
+            if (btn) btn.textContent = isFavorited ? "❤️ 已收藏" : "🤍 收藏";
+        }
+
+        async function toggleFavorite() {
+            try {
+                if (isFavorited) {
+                    const res = await apiDelete("/api/favorite/" + goodsId);
+                    if (res.code === 200) {
+                        isFavorited = false;
+                        showToast("已取消收藏");
+                    }
+                } else {
+                    const res = await apiPost("/api/favorite", { goods_id: parseInt(goodsId) });
+                    if (res.code === 200) {
+                        isFavorited = true;
+                        showToast("收藏成功", "success");
+                    } else {
+                        showToast(res.msg || "操作失败", "error");
+                        return;
+                    }
+                }
+                updateFavBtn();
+            } catch (e) {
+                showToast("操作失败", "error");
+            }
+        }
+
+        async function loadComments() {
+            try {
+                const res = await apiGet("/api/comment?goods_id=" + goodsId + "&limit=50");
+                if (res.code === 200 && res.data) {
+                    renderComments(res.data.list || [], res.data.total || 0);
+                }
+            } catch (e) {}
+        }
+
+        function renderComments(list, total) {
+            const countEl = document.getElementById("comment-count");
+            if (countEl) countEl.textContent = total;
+
+            const container = document.getElementById("comment-list");
+            if (!container) return;
+
+            if (list.length === 0) {
+                container.innerHTML = '<p style="color:#94a3b8;text-align:center;padding:20px">暂无评论，快来抢沙发～</p>';
+                return;
+            }
+
+            container.innerHTML = list.map(c => `
+                <div class="comment-item">
+                    <div class="comment-header">
+                        <span class="comment-user">${escHtml(c.user_name || '匿名')}</span>
+                        <span class="comment-time">${formatTime(c.create_time)}</span>
+                    </div>
+                    <div class="comment-content">${escHtml(c.content)}</div>
+                </div>
+            `).join("");
+        }
+
+        async function addComment() {
+            const input = document.getElementById("comment-input");
+            const content = input.value.trim();
+            if (!content) {
+                showToast("请输入评论内容", "warning");
+                return;
+            }
+            try {
+                const res = await apiPost("/api/comment", { goods_id: parseInt(goodsId), content });
+                if (res.code === 200) {
+                    showToast("评论成功", "success");
+                    input.value = "";
+                    loadComments();
+                } else {
+                    showToast(res.msg || "评论失败", "error");
+                }
+            } catch (e) {
+                showToast("评论失败", "error");
+            }
+        }
+
+        function showReportModal() {
+            document.getElementById("report-modal").style.display = "block";
+            document.getElementById("report-modal").innerHTML = `
+                <div class="modal-overlay" onclick="if(event.target===this)closeReportModal()">
+                    <div class="modal">
+                        <div class="modal-title">⚠ 举报商品</div>
+                        <div class="form-group">
+                            <label>举报原因</label>
+                            <textarea id="report-reason" placeholder="请详细描述举报原因..." rows="4" maxlength="500"></textarea>
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-outline btn-sm" onclick="closeReportModal()">取消</button>
+                            <button class="btn btn-danger btn-sm" onclick="submitReport()">提交举报</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function closeReportModal() {
+            document.getElementById("report-modal").style.display = "none";
+        }
+
+        async function submitReport() {
+            const reason = document.getElementById("report-reason").value.trim();
+            if (!reason) {
+                showToast("请填写举报原因", "warning");
+                return;
+            }
+            try {
+                const res = await apiPost("/api/report", { goods_id: parseInt(goodsId), reason });
+                if (res.code === 200) {
+                    showToast("举报成功，我们会尽快处理", "success");
+                    closeReportModal();
+                } else {
+                    showToast(res.msg || "举报失败", "error");
+                }
+            } catch (e) {
+                showToast("操作失败", "error");
+            }
+        }
+
+        function doSearch() {
+            const kw = document.getElementById("search-input").value.trim();
+            if (kw) {
+                location.href = "/static/index.html?keyword=" + encodeURIComponent(kw);
+            }
+        }
+    </script>
+</body>
+</html>

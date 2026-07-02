@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#2563eb">
+    <title>登录注册 - 校园二手交易</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-inner">
+            <a href="/static/index.html" class="navbar-brand">校园二手交易</a>
+            <div style="flex:1"></div>
+            <div class="nav-user" id="nav-user"></div>
+        </div>
+    </nav>
+
+    <main class="auth-container">
+        <div class="auth-card">
+            <div class="auth-logo">
+                <div class="auth-logo-icon">🎓</div>
+                <div class="auth-title">校园二手交易</div>
+                <div class="auth-subtitle">让闲置流转，让故事延续</div>
+            </div>
+
+            <div class="auth-tabs">
+                <div class="auth-tab active" data-tab="login" onclick="switchTab('login')">登录</div>
+                <div class="auth-tab" data-tab="register" onclick="switchTab('register')">注册</div>
+            </div>
+
+            <div class="tab-content active" id="tab-login">
+                <div class="form-group">
+                    <label>👤 用户名</label>
+                    <input type="text" id="login-username" placeholder="请输入用户名" autocomplete="username" autocapitalize="off">
+                </div>
+                <div class="form-group">
+                    <label>🔒 密码</label>
+                    <input type="password" id="login-password" placeholder="请输入密码" autocomplete="current-password" enterkeyhint="go" onkeydown="if(event.key==='Enter')doLogin()">
+                </div>
+                <button class="btn btn-primary btn-block" onclick="doLogin()">登 录</button>
+                <p style="text-align:center;margin-top:16px;font-size:var(--text-xs);color:var(--color-text-muted)">
+                    管理员账号：<code style="background:var(--color-bg-soft);padding:2px 6px;border-radius:4px">admin</code>
+                </p>
+            </div>
+
+            <div class="tab-content" id="tab-register">
+                <div class="form-group">
+                    <label>👤 用户名</label>
+                    <input type="text" id="reg-username" placeholder="请输入用户名（4-20位）" autocomplete="username" autocapitalize="off" maxlength="20">
+                </div>
+                <div class="form-group">
+                    <label>🔒 密码</label>
+                    <input type="password" id="reg-password" placeholder="至少 6 位密码" autocomplete="new-password" maxlength="50">
+                </div>
+                <div class="form-group">
+                    <label>🔒 确认密码</label>
+                    <input type="password" id="reg-password2" placeholder="再次输入密码" autocomplete="new-password" enterkeyhint="go" onkeydown="if(event.key==='Enter')doRegister()">
+                </div>
+                <div class="form-group">
+                    <label>✨ 昵称（选填）</label>
+                    <input type="text" id="reg-nickname" placeholder="给自己取个好听的名字" maxlength="30">
+                </div>
+                <button class="btn btn-primary btn-block" onclick="doRegister()">注 册</button>
+            </div>
+        </div>
+    </main>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        initPage();
+
+        if (isLoggedIn()) {
+            location.href = "/static/index.html";
+        }
+
+        const tab = getUrlParam("tab");
+        if (tab === "register") {
+            switchTab("register");
+        }
+
+        function switchTab(name) {
+            document.querySelectorAll(".auth-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+            document.getElementById("tab-login").classList.toggle("active", name === "login");
+            document.getElementById("tab-register").classList.toggle("active", name === "register");
+        }
+
+        async function doLogin() {
+            const username = document.getElementById("login-username").value.trim();
+            const password = document.getElementById("login-password").value.trim();
+            if (!username || !password) {
+                showToast("请输入用户名和密码", "warning");
+                return;
+            }
+            try {
+                const res = await apiPost("/api/user/login", { username, password });
+                if (res.code === 200) {
+                    setToken(res.data.token);
+                    setUser(res.data.user);
+                    showToast("🎉 登录成功", "success");
+                    const redirect = getUrlParam("redirect") || "/static/index.html";
+                    setTimeout(() => location.href = redirect, 600);
+                } else {
+                    showToast(res.msg || "登录失败", "error");
+                }
+            } catch (e) {
+                showToast("网络错误", "error");
+            }
+        }
+
+        async function doRegister() {
+            const username = document.getElementById("reg-username").value.trim();
+            const password = document.getElementById("reg-password").value.trim();
+            const password2 = document.getElementById("reg-password2").value.trim();
+            const nickname = document.getElementById("reg-nickname").value.trim();
+
+            if (!username || !password) {
+                showToast("请输入用户名和密码", "warning");
+                return;
+            }
+            if (username.length < 4) {
+                showToast("用户名至少 4 位", "warning");
+                return;
+            }
+            if (password.length < 6) {
+                showToast("密码至少 6 位", "warning");
+                return;
+            }
+            if (password !== password2) {
+                showToast("两次密码不一致", "warning");
+                return;
+            }
+
+            try {
+                const res = await apiPost("/api/user/register", { username, password, nickname });
+                if (res.code === 200) {
+                    showToast("🎉 注册成功，请登录", "success");
+                    switchTab("login");
+                    document.getElementById("login-username").value = username;
+                    document.getElementById("login-password").focus();
+                } else {
+                    showToast(res.msg || "注册失败", "error");
+                }
+            } catch (e) {
+                showToast("网络错误", "error");
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="theme-color" content="#2563eb">
+    <title>校园二手交易 - 发现身边的二手好物</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-inner">
+            <a href="/static/index.html" class="navbar-brand">校园二手交易</a>
+            <div class="nav-search">
+                <input type="text" id="search-input" placeholder="搜索你想要的宝贝..." enterkeyhint="search" onkeydown="if(event.key==='Enter')doSearch()">
+                <button onclick="doSearch()" aria-label="搜索">🔍</button>
+            </div>
+            <div class="nav-user" id="nav-user"></div>
+        </div>
+    </nav>
+
+    <main class="container">
+        <section class="category-bar">
+            <h3>商品分类</h3>
+            <div class="category-list" id="category-list">
+                <div class="category-item active" data-id="" onclick="selectCategory(this)">全部</div>
+            </div>
+        </section>
+
+        <section class="sort-bar">
+            <span>排序：</span>
+            <span class="sort-item active" data-sort="time_desc" onclick="selectSort(this)">最新发布</span>
+            <span class="sort-item" data-sort="price_asc" onclick="selectSort(this)">价格最低</span>
+            <span class="sort-item" data-sort="price_desc" onclick="selectSort(this)">价格最高</span>
+        </section>
+
+        <section class="goods-grid" id="goods-grid" aria-live="polite"></section>
+
+        <div class="empty-state" id="empty-state" style="display:none">
+            <div class="empty-icon">📦</div>
+            <p>暂无商品，快去发布吧</p>
+        </div>
+
+        <nav class="pagination" id="pagination" aria-label="分页"></nav>
+    </main>
+
+    <a href="/static/publish.html" class="publish-btn-float" title="发布商品" aria-label="发布商品">+</a>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        let currentPage = 1;
+        let currentSort = "time_desc";
+        let currentCategory = "";
+        let searchKeyword = "";
+
+        initPage();
+
+        const kw = getUrlParam("keyword");
+        if (kw) {
+            searchKeyword = kw;
+            document.getElementById("search-input").value = kw;
+        }
+
+        loadCategories();
+        loadGoods();
+
+        async function loadCategories() {
+            try {
+                const res = await apiGet("/api/category");
+                if (res.code === 200 && res.data) {
+                    const list = document.getElementById("category-list");
+                    res.data.forEach(cat => {
+                        const el = document.createElement("div");
+                        el.className = "category-item";
+                        el.dataset.id = cat.id;
+                        el.textContent = cat.name;
+                        el.onclick = function () { selectCategory(this); };
+                        list.appendChild(el);
+                    });
+                }
+            } catch (e) { console.error("loadCategories:", e); }
+        }
+
+        async function loadGoods() {
+            const grid = document.getElementById("goods-grid");
+            const empty = document.getElementById("empty-state");
+            grid.innerHTML = '<div class="loading">加载中</div>';
+            empty.style.display = "none";
+
+            try {
+                let url;
+                if (searchKeyword) {
+                    url = "/api/goods/search?keyword=" + encodeURIComponent(searchKeyword) +
+                          "&page=" + currentPage + "&sort=" + currentSort;
+                    if (currentCategory) url += "&category_id=" + currentCategory;
+                } else {
+                    url = "/api/goods?page=" + currentPage + "&sort=" + currentSort;
+                    if (currentCategory) url += "&category_id=" + currentCategory;
+                }
+
+                const res = await apiGet(url);
+                if (res.code === 200 && res.data) {
+                    const list = res.data.list || [];
+                    const total = res.data.total || 0;
+                    if (list.length === 0) {
+                        grid.innerHTML = "";
+                        empty.style.display = "block";
+                    } else {
+                        renderGoods(list);
+                    }
+                    renderPagination(total);
+                }
+            } catch (e) {
+                grid.innerHTML = '<div class="loading">加载失败，请下拉刷新重试</div>';
+                console.error("loadGoods:", e);
+            }
+        }
+
+        function renderGoods(list) {
+            const grid = document.getElementById("goods-grid");
+            grid.innerHTML = list.map(g => `
+                <article class="goods-card" onclick="location.href='/static/detail.html?id=${g.id}'">
+                    <div class="goods-card-img-wrap">
+                        ${getGoodsImageHTML(g)}
+                    </div>
+                    <div class="goods-card-body">
+                        <div class="goods-card-title">${escHtml(g.title)}</div>
+                        <div class="goods-card-price">
+                            ${formatPrice(g.price)}
+                            ${g.original_price > 0 ? '<small>' + formatPrice(g.original_price) + '</small>' : ''}
+                        </div>
+                        <div class="goods-card-meta">
+                            <span>👤 ${escHtml(g.seller_name || '匿名')}</span>
+                            <span>👁 ${g.view_count || 0}</span>
+                        </div>
+                    </div>
+                </article>
+            `).join("");
+        }
+
+        function renderPagination(total) {
+            const limit = 10;
+            const totalPages = Math.ceil(total / limit);
+            const pag = document.getElementById("pagination");
+            if (totalPages <= 1) { pag.innerHTML = ""; return; }
+            let html = `<button ${currentPage <= 1 ? 'disabled' : ''} onclick="goPage(${currentPage - 1})">上一页</button>`;
+            html += `<span class="page-info">第 ${currentPage} / ${totalPages} 页</span>`;
+            html += `<button ${currentPage >= totalPages ? 'disabled' : ''} onclick="goPage(${currentPage + 1})">下一页</button>`;
+            pag.innerHTML = html;
+        }
+
+        function goPage(page) {
+            currentPage = page;
+            loadGoods();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        function selectCategory(el) {
+            document.querySelectorAll(".category-item").forEach(e => e.classList.remove("active"));
+            el.classList.add("active");
+            currentCategory = el.dataset.id;
+            currentPage = 1;
+            loadGoods();
+        }
+
+        function selectSort(el) {
+            document.querySelectorAll(".sort-item").forEach(e => e.classList.remove("active"));
+            el.classList.add("active");
+            currentSort = el.dataset.sort;
+            currentPage = 1;
+            loadGoods();
+        }
+
+        function doSearch() {
+            searchKeyword = document.getElementById("search-input").value.trim();
+            currentPage = 1;
+            loadGoods();
+        }
+    </script>
+</body>
+</html>
